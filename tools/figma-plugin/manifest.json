@@ -1,0 +1,12 @@
+{
+  "name": "Megacam: выгрузка макета",
+  "id": "1580736452017489653",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["none"]
+  }
+}

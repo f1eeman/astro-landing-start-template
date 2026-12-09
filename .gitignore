@@ -52,3 +52,6 @@ screen-tests/report.json
 screen-tests/report-expected
 screen-tests/report-actual
 screen-tests/report-diff
+
+# Выгрузка макета плагином: большая и у каждого своя
+/figma

@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        padding: 14px;
+        font:
+          12px/1.45 Inter,
+          system-ui,
+          sans-serif;
+        background: var(--figma-color-bg);
+        color: var(--figma-color-text);
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 13px;
+      }
+      ul {
+        max-height: 92px;
+        margin: 0 0 12px;
+        padding-left: 18px;
+        overflow: auto;
+      }
+      fieldset {
+        margin: 0;
+        padding: 8px 10px;
+        border: 1px solid var(--figma-color-border);
+        border-radius: 6px;
+      }
+      legend {
+        padding: 0 4px;
+        color: var(--figma-color-text-secondary);
+      }
+      label {
+        display: block;
+        margin: 3px 0;
+      }
+      button {
+        width: 100%;
+        margin-top: 12px;
+        padding: 8px;
+        border: 0;
+        border-radius: 6px;
+        background: var(--figma-color-bg-brand);
+        color: var(--figma-color-text-onbrand);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      a {
+        color: var(--figma-color-text-brand);
+      }
+      .muted {
+        color: var(--figma-color-text-secondary);
+      }
+      .error {
+        color: var(--figma-color-text-danger);
+      }
+      #status {
+        margin-top: 12px;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Выгрузка макета для вёрстки</h1>
+    <div id="selection" class="muted">Выделите фреймы на холсте</div>
+    <fieldset>
+      <legend>Кроме дерева узлов</legend>
+      <label
+        ><input type="checkbox" id="shots" checked /> снимки фреймов и
+        секций</label
+      >
+      <label
+        ><input type="checkbox" id="images" checked /> исходные картинки</label
+      >
+      <label><input type="checkbox" id="svg" checked /> векторы в SVG</label>
+      <label><input type="checkbox" id="css" checked /> CSS каждого узла</label>
+    </fieldset>
+    <button id="run" disabled>Выгрузить</button>
+    <div id="status"></div>
+
+    <script>
+      const encoder = new TextEncoder()
+      const files = []
+      let busy = false
+      let selected = 0
+
+      const element = (id) => document.getElementById(id)
+
+      const send = (message) =>
+        parent.postMessage({ pluginMessage: message }, '*')
+
+      const setStatus = (text, kind = '') => {
+        element('status').className = kind
+        element('status').textContent = text
+      }
+
+      const refreshButton = () => {
+        element('run').disabled = busy || selected === 0
+      }
+
+      const renderSelection = (items) => {
+        selected = items.length
+        const box = element('selection')
+        if (items.length === 0) {
+          box.className = 'muted'
+          box.textContent = 'Выделите фреймы на холсте'
+        } else {
+          box.className = ''
+          const list = document.createElement('ul')
+          for (const item of items) {
+            const row = document.createElement('li')
+            row.textContent = `${item.name} — ${item.width}×${item.height}`
+            list.append(row)
+          }
+          box.replaceChildren(list)
+        }
+        refreshButton()
+      }
+
+      const crcTable = (() => {
+        const table = new Uint32Array(256)
+        for (let n = 0; n < 256; n += 1) {
+          let c = n
+          for (let k = 0; k < 8; k += 1)
+            c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+          table[n] = c >>> 0
+        }
+        return table
+      })()
+
+      const crc32 = (bytes) => {
+        let c = 0xffffffff
+        for (let i = 0; i < bytes.length; i += 1)
+          c = crcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8)
+        return (c ^ 0xffffffff) >>> 0
+      }
+
+      const zip = (entries) => {
+        const now = new Date()
+        const time =
+          (now.getHours() << 11) |
+          (now.getMinutes() << 5) |
+          (now.getSeconds() >> 1)
+        const date =
+          ((now.getFullYear() - 1980) << 9) |
+          ((now.getMonth() + 1) << 5) |
+          now.getDate()
+        const records = []
+        const central = []
+        let offset = 0
+
+        for (const entry of entries) {
+          const name = encoder.encode(entry.path)
+          const data = entry.data
+          const crc = crc32(data)
+
+          const local = new DataView(new ArrayBuffer(30))
+          local.setUint32(0, 0x04034b50, true)
+          local.setUint16(4, 20, true)
+          local.setUint16(6, 0x0800, true)
+          local.setUint16(8, 0, true)
+          local.setUint16(10, time, true)
+          local.setUint16(12, date, true)
+          local.setUint32(14, crc, true)
+          local.setUint32(18, data.length, true)
+          local.setUint32(22, data.length, true)
+          local.setUint16(26, name.length, true)
+          local.setUint16(28, 0, true)
+          records.push(new Uint8Array(local.buffer), name, data)
+
+          const head = new DataView(new ArrayBuffer(46))
+          head.setUint32(0, 0x02014b50, true)
+          head.setUint16(4, 20, true)
+          head.setUint16(6, 20, true)
+          head.setUint16(8, 0x0800, true)
+          head.setUint16(10, 0, true)
+          head.setUint16(12, time, true)
+          head.setUint16(14, date, true)
+          head.setUint32(16, crc, true)
+          head.setUint32(20, data.length, true)
+          head.setUint32(24, data.length, true)
+          head.setUint16(28, name.length, true)
+          head.setUint32(42, offset, true)
+          central.push(new Uint8Array(head.buffer), name)
+
+          offset += 30 + name.length + data.length
+        }
+
+        const centralSize = central.reduce((sum, part) => sum + part.length, 0)
+        const end = new DataView(new ArrayBuffer(22))
+        end.setUint32(0, 0x06054b50, true)
+        end.setUint16(8, entries.length, true)
+        end.setUint16(10, entries.length, true)
+        end.setUint32(12, centralSize, true)
+        end.setUint32(16, offset, true)
+        return new Blob([...records, ...central, new Uint8Array(end.buffer)], {
+          type: 'application/zip',
+        })
+      }
+
+      const finish = ({ name, errors }) => {
+        const blob = zip(
+          files.map((file) => ({
+            path: `${name}/${file.path}`,
+            data: file.data,
+          })),
+        )
+        const megabytes = (blob.size / 1024 / 1024).toFixed(1)
+        const link = document.createElement('a')
+        link.href = URL.createObjectURL(blob)
+        link.download = `${name}.zip`
+        link.textContent = 'Скачать ещё раз'
+        const problems = errors
+          ? `\nОшибок: ${errors}, список — в index.json, поле errors.`
+          : ''
+        setStatus(
+          `Готово: ${files.length} файлов, ${megabytes} МБ.${problems}\n`,
+          errors ? 'error' : '',
+        )
+        element('status').append(link)
+        link.click()
+        busy = false
+        refreshButton()
+      }
+
+      element('run').addEventListener('click', () => {
+        files.length = 0
+        busy = true
+        refreshButton()
+        setStatus('Начинаю…')
+        send({
+          type: 'run',
+          options: {
+            shots: element('shots').checked,
+            images: element('images').checked,
+            svg: element('svg').checked,
+            css: element('css').checked,
+          },
+        })
+      })
+
+      window.onmessage = (event) => {
+        const message = event.data.pluginMessage
+        if (!message) return
+        if (message.type === 'selection') renderSelection(message.items)
+        if (message.type === 'progress') setStatus(message.text)
+        if (message.type === 'file') {
+          const data =
+            typeof message.data === 'string'
+              ? encoder.encode(message.data)
+              : message.data
+          files.push({ path: message.path, data })
+        }
+        if (message.type === 'done') finish(message)
+        if (message.type === 'error') {
+          setStatus(message.text, 'error')
+          busy = false
+          refreshButton()
+        }
+      }
+
+      send({ type: 'ready' })
+    </script>
+  </body>
+</html>

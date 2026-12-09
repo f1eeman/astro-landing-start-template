@@ -104,6 +104,14 @@ export default [
       'import-x/no-named-as-default-member': 'off',
     },
   },
+  // Плагин выполняется внутри Figma, а не на странице: `figma` и `__html__`
+  // туда подставляет сама Figma.
+  {
+    files: ['tools/figma-plugin/**/*.js'],
+    languageOptions: {
+      globals: { figma: 'readonly', __html__: 'readonly' },
+    },
+  },
   {
     files: ['**/*.{js,mjs}'],
     ...eslintTS.configs.disableTypeChecked,

@@ -63,7 +63,7 @@
    ```
    git checkout --orphan fresh
    git add -A
-   git commit -m "начало: проект из шаблона"
+   git commit -m "init(template): проект из шаблона лендинга"
    git branch -D main
    git branch -m main
    ```
